@@ -50,6 +50,8 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family
 </div>
 <button id="unplacedBtn"></button>
 <div class="sheet" id="sheet"><div class="grab"></div><div id="sheetBody"></div></div>
+<div id="err" style="position:fixed;bottom:70px;right:10px;left:10px;z-index:20;background:#5a1d1d;color:#fff;font-size:12px;padding:8px;border-radius:10px;display:none"></div>
+<script>addEventListener("error",e=>{const b=document.getElementById("err");b.style.display="block";b.textContent+="שגיאה: "+(e.message||e)+" "})</script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
 const DATA_URL="https://raw.githubusercontent.com/nadavshfer/money-app/events-data/events.json";
@@ -63,8 +65,10 @@ const esc=s=>String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 const safeUrl=u=>/^https:\/\//.test(u||"")?u:"#";
 
 try{maplibregl.setRTLTextPlugin("https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js",true)}catch(e){}
-const map=new maplibregl.Map({container:"map",style:"https://tiles.openfreemap.org/styles/liberty",center:[35.0,31.75],zoom:6.6,minZoom:5.5,maxZoom:17,maxBounds:[[31.5,28.5],[38.5,34.5]],attributionControl:{compact:true},dragRotate:false,pitchWithRotate:false});
+let map;try{map=new maplibregl.Map({container:"map",style:"https://tiles.openfreemap.org/styles/liberty",center:[35.0,31.75],zoom:6.6,minZoom:5.5,maxZoom:17,maxBounds:[[31.5,28.5],[38.5,34.5]],attributionControl:{compact:true},dragRotate:false,pitchWithRotate:false});
+}catch(e){document.getElementById("err").style.display="block";document.getElementById("err").textContent="המפה לא נטענה: "+e.message;map={on(){},addControl(){},getSource(){},touchZoomRotate:{disableRotation(){}}}}
 map.touchZoomRotate.disableRotation();
+map.on("error",e=>console.warn(e&&e.error));
 map.addControl(new maplibregl.GeolocateControl({positionOptions:{enableHighAccuracy:true}}),"bottom-left");
 
 map.on("load",()=>{
@@ -80,7 +84,7 @@ map.on("load",()=>{
 
 function render(){
   const feats=data.events.filter(e=>!off.has(e.cat)&&e.lat!=null).map(e=>({type:"Feature",geometry:{type:"Point",coordinates:[e.lng,e.lat]},properties:{id:e.id,cat:e.cat,verified:!!e.verified,age:Math.round((Date.now()-e.time)/6e4)}}));
-  map.getSource("ev")?.setData({type:"FeatureCollection",features:feats});
+  map.getSource&&map.getSource("ev")?.setData({type:"FeatureCollection",features:feats});
   $("chips").innerHTML=Object.entries(CATS).map(([k,v])=>{const n=data.events.filter(e=>e.cat===k).length;return`<button class="chip ${off.has(k)?"off":""}" data-k="${k}"><i style="background:${v.c}"></i>${v.n} ${n}</button>`}).join("");
   const up=(data.unplaced||[]).filter(u=>!off.has(u.cat));
   $("unplacedBtn").style.display=up.length?"block":"none";
