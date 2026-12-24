@@ -7,7 +7,7 @@
 <title>מפת אירועים</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 :root{--bg:#0f1115;--card:#181b22;--txt:#f2f3f5;--mut:#9aa0ab;--line:#2a2f3a}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -38,8 +38,10 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family
 .list .it:last-child{border:0}
 .list .it b{font-size:14px;font-weight:600}
 #unplacedBtn{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 18px);right:12px;z-index:6;background:rgba(24,27,34,.95);border:1px solid var(--line);color:var(--txt);border-radius:999px;padding:9px 14px;font-size:13px;display:none}
-.maplibregl-ctrl-bottom-left,.maplibregl-ctrl-bottom-right{bottom:env(safe-area-inset-bottom)}
-.maplibregl-ctrl-attrib{font-size:10px}
+.leaflet-control-attribution{font-size:9px}
+.leaflet-bottom{bottom:env(safe-area-inset-bottom)}
+.leaflet-control-zoom{display:none}
+#locate{position:fixed;left:12px;bottom:calc(env(safe-area-inset-bottom) + 18px);z-index:6;width:42px;height:42px;border-radius:50%;background:rgba(24,27,34,.95);border:1px solid var(--line);color:#fff;font-size:18px}
 </style>
 </head>
 <body>
@@ -48,11 +50,11 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family
   <div class="bar"><span class="dot" id="dot"></span><h1>מפת אירועים</h1><button id="install">התקן</button><span class="upd" id="upd">טוען…</span></div>
   <div class="chips" id="chips"></div>
 </div>
-<button id="unplacedBtn"></button>
+<button id="unplacedBtn"></button><button id="locate" aria-label="המיקום שלי">◎</button>
 <div class="sheet" id="sheet"><div class="grab"></div><div id="sheetBody"></div></div>
 <div id="err" style="position:fixed;bottom:70px;right:10px;left:10px;z-index:20;background:#5a1d1d;color:#fff;font-size:12px;padding:8px;border-radius:10px;display:none"></div>
 <script>addEventListener("error",e=>{const b=document.getElementById("err");b.style.display="block";b.textContent+="שגיאה: "+(e.message||e)+" "})</script>
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const DATA_URL="https://raw.githubusercontent.com/nadavshfer/money-app/events-data/events.json";
 const CATS={alert:{n:"התרעות",c:"#ff3b30"},security:{n:"ביטחוני",c:"#ff9500"},protest:{n:"הפגנות",c:"#af52de"},road:{n:"כבישים",c:"#ffd60a"},other:{n:"אחר",c:"#64d2ff"}};
@@ -64,27 +66,23 @@ const clock=t=>new Date(t).toLocaleTimeString("he-IL",{hour:"2-digit",minute:"2-
 const esc=s=>String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const safeUrl=u=>/^https:\/\//.test(u||"")?u:"#";
 
-try{maplibregl.setRTLTextPlugin("https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js",true)}catch(e){}
-let map;try{map=new maplibregl.Map({container:"map",style:"https://tiles.openfreemap.org/styles/liberty",center:[35.0,31.75],zoom:6.6,minZoom:5.5,maxZoom:17,maxBounds:[[31.5,28.5],[38.5,34.5]],attributionControl:{compact:true},dragRotate:false,pitchWithRotate:false});
-}catch(e){document.getElementById("err").style.display="block";document.getElementById("err").textContent="המפה לא נטענה: "+e.message;map={on(){},addControl(){},getSource(){},touchZoomRotate:{disableRotation(){}}}}
-map.touchZoomRotate.disableRotation();
-map.on("error",e=>console.warn(e&&e.error));
-map.addControl(new maplibregl.GeolocateControl({positionOptions:{enableHighAccuracy:true}}),"bottom-left");
-
-map.on("load",()=>{
-  for(const l of map.getStyle().layers){ if(l.type==="symbol"&&l.layout&&l.layout["text-field"]) map.setLayoutProperty(l.id,"text-field",["coalesce",["get","name:he"],["get","name"]]); }
-  map.addSource("ev",{type:"geojson",data:{type:"FeatureCollection",features:[]}});
-  const color=["match",["get","cat"],...Object.entries(CATS).flatMap(([k,v])=>[k,v.c]),"#64d2ff"];
-  map.addLayer({id:"halo",type:"circle",source:"ev",filter:["<",["get","age"],30],paint:{"circle-radius":["interpolate",["linear"],["zoom"],6,14,12,24],"circle-color":color,"circle-opacity":.25}});
-  map.addLayer({id:"pts",type:"circle",source:"ev",paint:{"circle-radius":["interpolate",["linear"],["zoom"],6,6,12,11],"circle-color":["case",["get","verified"],color,"rgba(0,0,0,0)"],"circle-stroke-color":color,"circle-stroke-width":["case",["get","verified"],1.5,3],"circle-opacity":["interpolate",["linear"],["get","age"],0,1,720,.85,1440,.45]}});
-  map.on("click","pts",e=>{const f=e.features[0];const ev=data.events.find(x=>x.id===f.properties.id);if(ev)showEvent(ev)});
-  map.on("click",e=>{if(!map.queryRenderedFeatures(e.point,{layers:["pts"]}).length)closeSheet()});
-  render();
-});
+let map,layer;
+try{
+  map=L.map("map",{zoomControl:false,attributionControl:true,minZoom:6,maxZoom:18,maxBounds:[[28.5,31.5],[34.5,38.5]],tap:true}).setView([31.6,35.0],7);
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",{subdomains:"abcd",maxZoom:19,attribution:'© OpenStreetMap © CARTO'}).addTo(map);
+  layer=L.layerGroup().addTo(map);
+  map.on("click",()=>closeSheet());
+}catch(e){const b=document.getElementById("err");b.style.display="block";b.textContent="המפה לא נטענה: "+e.message}
+let me=null;
+$("locate").onclick=()=>{if(!navigator.geolocation)return;navigator.geolocation.getCurrentPosition(p=>{const ll=[p.coords.latitude,p.coords.longitude];if(me)me.setLatLng(ll);else me=L.circleMarker(ll,{radius:7,color:"#fff",weight:2,fillColor:"#3b82f6",fillOpacity:1}).addTo(map);map.setView(ll,13)},()=>{},{enableHighAccuracy:true,timeout:10000})};
 
 function render(){
-  const feats=data.events.filter(e=>!off.has(e.cat)&&e.lat!=null).map(e=>({type:"Feature",geometry:{type:"Point",coordinates:[e.lng,e.lat]},properties:{id:e.id,cat:e.cat,verified:!!e.verified,age:Math.round((Date.now()-e.time)/6e4)}}));
-  map.getSource&&map.getSource("ev")?.setData({type:"FeatureCollection",features:feats});
+  if(layer){layer.clearLayers();
+    for(const e of data.events){if(off.has(e.cat)||e.lat==null)continue;
+      const c=(CATS[e.cat]||CATS.other).c,age=(Date.now()-e.time)/6e4,op=age<720?1:age<1440?.6:.4;
+      if(age<30)L.circleMarker([e.lat,e.lng],{radius:16,stroke:false,fillColor:c,fillOpacity:.25,interactive:false}).addTo(layer);
+      L.circleMarker([e.lat,e.lng],{radius:9,color:c,weight:e.verified?2:3,fillColor:c,fillOpacity:e.verified?op:0,opacity:op,dashArray:e.verified?null:"3 3"}).on("click",ev=>{L.DomEvent.stopPropagation(ev);showEvent(e)}).addTo(layer);
+    }}
   $("chips").innerHTML=Object.entries(CATS).map(([k,v])=>{const n=data.events.filter(e=>e.cat===k).length;return`<button class="chip ${off.has(k)?"off":""}" data-k="${k}"><i style="background:${v.c}"></i>${v.n} ${n}</button>`}).join("");
   const up=(data.unplaced||[]).filter(u=>!off.has(u.cat));
   $("unplacedBtn").style.display=up.length?"block":"none";

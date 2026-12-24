@@ -1,6 +1,0 @@
-<!doctype html><meta charset="utf-8"><body style="font:16px sans-serif;direction:rtl"><pre id=o></pre><script>
-const o=document.getElementById("o"),log=s=>o.textContent+=s+"\n";
-try{const c=document.createElement("canvas");log("webgl2: "+!!c.getContext("webgl2")+" webgl: "+!!c.getContext("webgl"))}catch(e){log("webgl err "+e)}
-for(const u of["https://raw.githubusercontent.com/nadavshfer/money-app/events-data/events.json","https://tiles.openfreemap.org/styles/liberty","https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js"])
-fetch(u).then(r=>log(r.status+" "+u)).catch(e=>log("ERR "+e+" "+u));
-</script>
