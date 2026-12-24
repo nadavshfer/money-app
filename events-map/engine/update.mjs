@@ -235,9 +235,12 @@ if (KEY && batch.length) {
       const cat = ["security", "protest", "road", "other"].includes(r.category) ? r.category : "other";
       const same = r.same_as && events.find(e => e.id === r.same_as);
       if (same) { mergeInto(same, mk(x, { cat })); continue; }
-      let p = r.place ? (idx.get(r.place.replace(/["׳״']/g, "")) || geocodeText(r.place, idx) || geocodeText(x.text, idx)) : null;
+      // סדר עדיפות: שם יישוב מדויק מהמילון > קואורדינטות של Gemini (בגבולות הארץ) > חיפוש שם יישוב בטקסט
+      const inIL = r.lat != null && r.lng != null && r.lat > BBOX.s && r.lat < BBOX.n && r.lng > BBOX.w && r.lng < BBOX.e;
+      let p = r.place ? idx.get(r.place.replace(/["׳״']/g, "").trim()) : null;
       let lat = p?.lat, lng = p?.lng;
-      if (!p && r.place && r.lat != null && r.lng != null && r.lat > BBOX.s && r.lat < BBOX.n && r.lng > BBOX.w && r.lng < BBOX.e) { lat = r.lat; lng = r.lng; }
+      if (!p && r.place && inIL) { lat = r.lat; lng = r.lng; }
+      else if (!p && r.place) { p = geocodeText(r.place, idx) || geocodeText(x.text, idx); lat = p?.lat; lng = p?.lng; }
       if (lat != null) addEvent(mk(x, { cat, title: r.title, place: r.place, lat, lng }));
       else unplaced.push({ id: x.id, cat, title: r.title || x.title, time: x.time, sources: [{ name: x.source, url: x.url }], verified: x.verified });
     }

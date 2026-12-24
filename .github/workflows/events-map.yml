@@ -1,38 +1,44 @@
 name: עדכון מפת אירועים
+# ריצה אחת מחזיקה כשעה ומעדכנת כל 5 דקות, ובסוף מפעילה את הריצה הבאה.
+# התזמון (cron) נשאר כגיבוי שמחזיר את השרשרת אם היא נעצרת.
 on:
   schedule:
-    - cron: "2-59/5 * * * *"
+    - cron: "2-59/30 * * * *"
   workflow_dispatch:
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: events-map
   cancel-in-progress: false
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: events-map/engine
-      - name: Get data branch
-        run: |
-          git fetch origin events-data --depth=1
-          git worktree add data origin/events-data
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Update events
+      - name: Update every 5 minutes for ~55 minutes
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: node events-map/engine/update.mjs data
-      - name: Save (one commit only, to keep the repo small)
         run: |
-          cd data
-          git config user.name "events-map-bot"
-          git config user.email "events-map-bot@users.noreply.github.com"
-          git checkout -q --orphan snap
-          git add -A
-          git commit -q -m "events $(date -u +%FT%H:%MZ)"
-          git push -f origin HEAD:events-data
+          git config --global user.name "events-map-bot"
+          git config --global user.email "events-map-bot@users.noreply.github.com"
+          for i in $(seq 1 11); do
+            start=$(date +%s)
+            rm -rf data && git fetch -q origin events-data --depth=1 && git worktree prune && git worktree add -q --detach data origin/events-data || { echo "fetch failed"; sleep 60; continue; }
+            node events-map/engine/update.mjs data | tail -c 600 || echo "update failed"
+            ( cd data && git checkout -q --orphan snap && git add -A && git commit -q -m "events $(date -u +%FT%H:%MZ)" && git push -q -f origin HEAD:events-data ) || echo "save failed"
+            git worktree remove --force data || true
+            git branch -D snap 2>/dev/null || true
+            if [ "$i" -lt 11 ]; then sleep $(( 300 - ($(date +%s) - start) > 0 ? 300 - ($(date +%s) - start) : 0 )); fi
+          done
+      - name: Start the next run
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run events-map.yml --ref main -R ${{ github.repository }}
