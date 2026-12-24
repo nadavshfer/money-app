@@ -98,7 +98,7 @@ function buildIndex(list) {
   }
   return idx;
 }
-const STOP = new Set(["מרכז", "צפון", "דרום", "שרון", "גליל", "עמק", "נווה", "כפר", "גבעה", "רמה", "חוף", "יער", "שדה", "אור", "ברק", "שלום", "אמונה", "עוצם", "מבטחים", "שומרה", "נטע", "רעים", "שוקדה", "תקומה", "אחוזה", "בית", "עדי", "מגן", "יבול", "נועם", "גבעות", "אביב", "כרמל"]);
+const STOP = new Set(["מרכז", "צפון", "דרום", "שרון", "גליל", "עמק", "נווה", "כפר", "גבעה", "רמה", "חוף", "יער", "שדה", "אור", "ברק", "שלום", "אמונה", "עוצם", "מבטחים", "שומרה", "נטע", "רעים", "שוקדה", "תקומה", "אחוזה", "בית", "עדי", "מגן", "יבול", "נועם", "גבעות", "אביב", "כרמל", "בני אדם", "משמרות", "אביגדור", "אמונים", "גאולים", "שתולים", "זמר", "יציץ", "ניר", "דורות", "מסלול", "אומן", "ברכה", "תלמי", "הדר", "חירות", "צור", "יד"]);
 function geocodeText(text, idx) {
   const clean = " " + text.replace(/["׳״']/g, "").replace(/[.,:;!?()\[\]\-–]/g, " ") + " ";
   let best = null;
@@ -121,8 +121,11 @@ const KW = {
   protest: ["הפגנ", "מפגינ", "מחאה", "עצרת", "צעד"],
   road: ["חסימ", "נחסם", "חסום", "נסגר לתנועה", "סגירת כביש", "פקק", "תאונ", "התהפכ", "עומסי תנועה", "צומת"],
 };
+const kwRe = Object.fromEntries(Object.entries(KW).map(([c, ks]) => [c, new RegExp(`(^|[\\s"'(״])[ובלמהכש]{0,3}(${ks.join("|")})`)]));
+const FOREIGN = /(אוקראינ|רוסיה|פוטין|כווית|איראן|ארה"ב|טראמפ|סוריה|לבנון|תימן|עזה|אירופ|סין|ריקול)/;
 function kwCategory(t) {
-  for (const c of ["protest", "road", "security"]) if (KW[c].some(k => t.includes(k))) return c;
+  if (FOREIGN.test(t)) return null;
+  for (const c of ["protest", "road", "security"]) if (kwRe[c].test(t)) return c;
   return null;
 }
 
@@ -161,6 +164,7 @@ async function readAlerts(idx) {
   const out = [];
   try {
     const hist = JSON.parse(await get("https://api.tzevaadom.co.il/alerts-history"));
+    status.alertGroups = Array.isArray(hist) ? hist.length : typeof hist;
     for (const g of hist || []) for (const a of g.alerts || []) {
       if (a.isDrill) continue;
       const t = (a.time || 0) * 1000;
