@@ -5,7 +5,7 @@ import path from "node:path";
 
 const DATA_DIR = process.argv[2] || "./out";
 const KEY = process.env.GEMINI_API_KEY || "";
-const MODEL = process.env.GEMINI_MODEL || "gemini-flash-lite-latest";
+const MODELS = (process.env.GEMINI_MODELS || "gemini-flash-lite-latest,gemini-2.5-flash-lite,gemini-flash-latest,gemini-2.5-flash").split(",");
 const NOW = Date.now();
 const H = 3600e3;
 const KEEP_MS = 24 * H;
@@ -98,7 +98,7 @@ function buildIndex(list) {
   }
   return idx;
 }
-const STOP = new Set(["מרכז", "צפון", "דרום", "שרון", "גליל", "עמק", "נווה", "כפר", "גבעה", "רמה", "חוף", "יער", "שדה", "אור", "ברק", "שלום", "אמונה", "עוצם", "מבטחים", "שומרה", "נטע", "רעים", "שוקדה", "תקומה", "אחוזה", "בית", "עדי", "מגן", "יבול", "נועם", "גבעות", "אביב", "כרמל", "בני אדם", "משמרות", "אביגדור", "אמונים", "גאולים", "שתולים", "זמר", "יציץ", "ניר", "דורות", "מסלול", "אומן", "ברכה", "תלמי", "הדר", "חירות", "צור", "יד"]);
+const STOP = new Set(["מרכז", "צפון", "דרום", "שרון", "גליל", "עמק", "נווה", "כפר", "גבעה", "רמה", "חוף", "יער", "שדה", "אור", "ברק", "שלום", "אמונה", "עוצם", "מבטחים", "שומרה", "נטע", "רעים", "שוקדה", "תקומה", "אחוזה", "בית", "עדי", "מגן", "יבול", "נועם", "גבעות", "אביב", "כרמל", "בני אדם", "משמרות", "אביגדור", "אמונים", "גאולים", "שתולים", "זמר", "יציץ", "ניר", "דורות", "מסלול", "אומן", "ברכה", "תלמי", "הדר", "חירות", "צור", "יד", "אזור", "מטה", "גבעת"]);
 function geocodeText(text, idx) {
   const clean = " " + text.replace(/["׳״']/g, "").replace(/[.,:;!?()\[\]\-–]/g, " ") + " ";
   let best = null;
@@ -150,13 +150,22 @@ same_as: אם זה אותו אירוע כמו אחד מהאירועים הקיי
         required: ["i", "relevant", "category", "title", "place"] } },
     },
   };
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
-    method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": KEY }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000),
-  });
-  if (r.status === 429) throw Object.assign(new Error("quota"), { quota: true });
-  if (!r.ok) throw new Error("Gemini HTTP " + r.status + " " + (await r.text()).slice(0, 200));
-  const j = await r.json();
-  return JSON.parse(j.candidates?.[0]?.content?.parts?.[0]?.text || "[]");
+  let last = "";
+  for (const model of MODELS) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": KEY }, body: JSON.stringify(body), signal: AbortSignal.timeout(50000),
+        });
+        if (r.ok) { const j = await r.json(); status.model = model; return JSON.parse(j.candidates?.[0]?.content?.parts?.[0]?.text || "[]"); }
+        last = `${model} HTTP ${r.status}`;
+        if (r.status === 404 || r.status === 400) break; // דגם לא קיים: לנסות את הבא
+        if (r.status === 429) break; // מכסה של הדגם הזה: לנסות את הבא
+      } catch (e) { last = `${model} ${e.message}`; }
+      await new Promise(res => setTimeout(res, 3000));
+    }
+  }
+  throw Object.assign(new Error(last), { quota: /429/.test(last) });
 }
 
 // ---- צופר: התרעות ----
@@ -165,6 +174,8 @@ async function readAlerts(idx) {
   try {
     const hist = JSON.parse(await get("https://api.tzevaadom.co.il/alerts-history"));
     status.alertGroups = Array.isArray(hist) ? hist.length : typeof hist;
+    const newest = Math.max(0, ...(hist || []).flatMap(g => (g.alerts || []).map(a => a.time || 0)));
+    status.lastAlertHoursAgo = newest ? Math.round((NOW / 1000 - newest) / 360) / 10 : null;
     for (const g of hist || []) for (const a of g.alerts || []) {
       if (a.isDrill) continue;
       const t = (a.time || 0) * 1000;
