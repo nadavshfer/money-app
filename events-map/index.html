@@ -69,7 +69,7 @@ const safeUrl=u=>/^https:\/\//.test(u||"")?u:"#";
 let map,layer;
 try{
   map=L.map("map",{zoomControl:false,attributionControl:true,minZoom:6,maxZoom:18,maxBounds:[[28.5,31.5],[34.5,38.5]],tap:true}).setView([31.6,35.0],7);
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",{subdomains:"abcd",maxZoom:19,attribution:'© OpenStreetMap © CARTO'}).addTo(map);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
   layer=L.layerGroup().addTo(map);
   map.on("click",()=>closeSheet());
 }catch(e){const b=document.getElementById("err");b.style.display="block";b.textContent="המפה לא נטענה: "+e.message}
