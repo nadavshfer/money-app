@@ -114,8 +114,13 @@ async function load(){
 load();setInterval(load,60e3);setInterval(render,30e3);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});
 
-let deferred;addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferred=e;$("install").style.display="block"});
-$("install").onclick=async()=>{if(!deferred)return;deferred.prompt();await deferred.userChoice;deferred=null;$("install").style.display="none"};
+const standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone;
+let deferred;if(!standalone)$("install").style.display="block";
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferred=e});
+addEventListener("appinstalled",()=>{$("install").style.display="none"});
+$("install").onclick=async()=>{
+  if(deferred){deferred.prompt();const c=await deferred.userChoice;deferred=null;if(c.outcome==="accepted")$("install").style.display="none";return}
+  $("sheetBody").innerHTML=`<h2>התקנה בטלפון</h2><p>בכרום: לוחצים על שלוש הנקודות ⋮ למעלה, ואז על <b>התקנת אפליקציה</b> או <b>הוספה למסך הבית</b>.</p><p>בסמסונג אינטרנט: לוחצים על התפריט ☰ למטה, ואז על <b>הוספת דף אל</b> ← <b>מסך הבית</b>.</p>`;openSheet()};
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
 </script>
 </body>
