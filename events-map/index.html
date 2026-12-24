@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>מפת אירועים</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+:root{--bg:#0f1115;--card:#181b22;--txt:#f2f3f5;--mut:#9aa0ab;--line:#2a2f3a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;overflow:hidden}
+#map{position:fixed;inset:0}
+.top{position:fixed;top:calc(env(safe-area-inset-top) + 10px);right:10px;left:10px;display:flex;flex-direction:column;gap:8px;z-index:5;pointer-events:none}
+.bar{display:flex;align-items:center;gap:8px;background:rgba(24,27,34,.92);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:14px;padding:8px 12px;pointer-events:auto}
+.bar h1{font-size:16px;margin:0;font-weight:700}
+.bar .upd{font-size:12px;color:var(--mut);margin-inline-start:auto}
+.dot{width:8px;height:8px;border-radius:50%;background:#3ddc84;flex:none}
+.dot.stale{background:#f5a623}
+.chips{display:flex;gap:6px;overflow-x:auto;pointer-events:auto;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;display:flex;align-items:center;gap:6px;font-size:13px;padding:6px 11px;border-radius:999px;background:rgba(24,27,34,.92);border:1px solid var(--line);color:var(--txt)}
+.chip i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.chip.off{opacity:.4}
+#install{display:none;background:#3b82f6;border:0;color:#fff;border-radius:10px;padding:6px 10px;font-size:13px}
+.sheet{position:fixed;right:0;left:0;bottom:0;z-index:10;background:var(--card);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:14px 16px calc(env(safe-area-inset-bottom) + 16px);transform:translateY(105%);transition:transform .22s ease;max-height:60vh;overflow-y:auto}
+.sheet.open{transform:none}
+.sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 10px}
+.sheet h2{font-size:17px;margin:0 0 6px;line-height:1.35}
+.meta{font-size:13px;color:var(--mut);margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tag{font-size:12px;padding:2px 8px;border-radius:999px;background:#2a2f3a}
+.tag.warn{background:#4a3410;color:#ffcf7a}
+.sheet p{font-size:14px;line-height:1.5;margin:6px 0 10px;color:#d6d9df}
+.src a{display:inline-block;color:#7fb2ff;font-size:13px;margin-inline-end:12px;text-decoration:none}
+.list .it{padding:10px 0;border-bottom:1px solid var(--line)}
+.list .it:last-child{border:0}
+.list .it b{font-size:14px;font-weight:600}
+#unplacedBtn{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 18px);right:12px;z-index:6;background:rgba(24,27,34,.95);border:1px solid var(--line);color:var(--txt);border-radius:999px;padding:9px 14px;font-size:13px;display:none}
+.maplibregl-ctrl-bottom-left,.maplibregl-ctrl-bottom-right{bottom:env(safe-area-inset-bottom)}
+.maplibregl-ctrl-attrib{font-size:10px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="top">
+  <div class="bar"><span class="dot" id="dot"></span><h1>מפת אירועים</h1><button id="install">התקן</button><span class="upd" id="upd">טוען…</span></div>
+  <div class="chips" id="chips"></div>
+</div>
+<button id="unplacedBtn"></button>
+<div class="sheet" id="sheet"><div class="grab"></div><div id="sheetBody"></div></div>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+const DATA_URL="https://raw.githubusercontent.com/nadavshfer/money-app/events-data/events.json";
+const CATS={alert:{n:"התרעות",c:"#ff3b30"},security:{n:"ביטחוני",c:"#ff9500"},protest:{n:"הפגנות",c:"#af52de"},road:{n:"כבישים",c:"#ffd60a"},other:{n:"אחר",c:"#64d2ff"}};
+const off=new Set(JSON.parse(localStorage.getItem("off")||"[]"));
+let data={events:[],unplaced:[]};
+const $=id=>document.getElementById(id);
+const ago=t=>{const m=Math.round((Date.now()-t)/6e4);if(m<1)return"עכשיו";if(m<60)return`לפני ${m} דק׳`;const h=Math.floor(m/60);return h<24?`לפני ${h} שע׳`:`לפני ${Math.floor(h/24)} ימים`};
+const clock=t=>new Date(t).toLocaleTimeString("he-IL",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Jerusalem"});
+const esc=s=>String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const safeUrl=u=>/^https:\/\//.test(u||"")?u:"#";
+
+try{maplibregl.setRTLTextPlugin("https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js",true)}catch(e){}
+const map=new maplibregl.Map({container:"map",style:"https://tiles.openfreemap.org/styles/liberty",center:[35.0,31.75],zoom:6.6,minZoom:5.5,maxZoom:17,maxBounds:[[31.5,28.5],[38.5,34.5]],attributionControl:{compact:true},dragRotate:false,pitchWithRotate:false});
+map.touchZoomRotate.disableRotation();
+map.addControl(new maplibregl.GeolocateControl({positionOptions:{enableHighAccuracy:true}}),"bottom-left");
+
+map.on("load",()=>{
+  for(const l of map.getStyle().layers){ if(l.type==="symbol"&&l.layout&&l.layout["text-field"]) map.setLayoutProperty(l.id,"text-field",["coalesce",["get","name:he"],["get","name"]]); }
+  map.addSource("ev",{type:"geojson",data:{type:"FeatureCollection",features:[]}});
+  const color=["match",["get","cat"],...Object.entries(CATS).flatMap(([k,v])=>[k,v.c]),"#64d2ff"];
+  map.addLayer({id:"halo",type:"circle",source:"ev",filter:["<",["get","age"],30],paint:{"circle-radius":["interpolate",["linear"],["zoom"],6,14,12,24],"circle-color":color,"circle-opacity":.25}});
+  map.addLayer({id:"pts",type:"circle",source:"ev",paint:{"circle-radius":["interpolate",["linear"],["zoom"],6,6,12,11],"circle-color":["case",["get","verified"],color,"rgba(0,0,0,0)"],"circle-stroke-color":color,"circle-stroke-width":["case",["get","verified"],1.5,3],"circle-opacity":["interpolate",["linear"],["get","age"],0,1,720,.85,1440,.45]}});
+  map.on("click","pts",e=>{const f=e.features[0];const ev=data.events.find(x=>x.id===f.properties.id);if(ev)showEvent(ev)});
+  map.on("click",e=>{if(!map.queryRenderedFeatures(e.point,{layers:["pts"]}).length)closeSheet()});
+  render();
+});
+
+function render(){
+  const feats=data.events.filter(e=>!off.has(e.cat)&&e.lat!=null).map(e=>({type:"Feature",geometry:{type:"Point",coordinates:[e.lng,e.lat]},properties:{id:e.id,cat:e.cat,verified:!!e.verified,age:Math.round((Date.now()-e.time)/6e4)}}));
+  map.getSource("ev")?.setData({type:"FeatureCollection",features:feats});
+  $("chips").innerHTML=Object.entries(CATS).map(([k,v])=>{const n=data.events.filter(e=>e.cat===k).length;return`<button class="chip ${off.has(k)?"off":""}" data-k="${k}"><i style="background:${v.c}"></i>${v.n} ${n}</button>`}).join("");
+  const up=(data.unplaced||[]).filter(u=>!off.has(u.cat));
+  $("unplacedBtn").style.display=up.length?"block":"none";
+  $("unplacedBtn").textContent=`ידיעות בלי מיקום (${up.length})`;
+  if(data.updated){const stale=Date.now()-data.updated>20*6e4;$("dot").classList.toggle("stale",stale);$("upd").textContent="עודכן "+ago(data.updated)}
+}
+$("chips").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;const k=b.dataset.k;off.has(k)?off.delete(k):off.add(k);localStorage.setItem("off",JSON.stringify([...off]));render()};
+
+function srcLinks(s){return(s||[]).map(x=>`<a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">${esc(x.name)} ↗</a>`).join("")}
+function showEvent(e){
+  const c=CATS[e.cat]||CATS.other;
+  $("sheetBody").innerHTML=`<h2>${esc(e.title)}</h2><div class="meta"><span class="tag" style="background:${c.c}33;color:${c.c}">${c.n}</span>${e.place?`<span>📍 ${esc(e.place)}</span>`:""}<span>${clock(e.time)} · ${ago(e.time)}</span>${e.verified?"":`<span class="tag warn">לא מאומת</span>`}</div>${e.text&&e.text!==e.title?`<p>${esc(e.text)}</p>`:""}<div class="src">${srcLinks(e.sources)}</div>`;
+  openSheet();
+}
+$("unplacedBtn").onclick=()=>{
+  const up=(data.unplaced||[]).filter(u=>!off.has(u.cat));
+  $("sheetBody").innerHTML=`<h2>ידיעות בלי מיקום מדויק</h2><div class="list">${up.map(u=>`<div class="it"><b>${esc(u.title)}</b><div class="meta"><span class="tag" style="color:${(CATS[u.cat]||CATS.other).c}">${(CATS[u.cat]||CATS.other).n}</span><span>${clock(u.time)}</span>${u.verified?"":`<span class="tag warn">לא מאומת</span>`}</div><div class="src">${srcLinks(u.sources)}</div></div>`).join("")}</div>`;
+  openSheet();
+};
+const openSheet=()=>$("sheet").classList.add("open"),closeSheet=()=>$("sheet").classList.remove("open");
+let y0=null;$("sheet").addEventListener("touchstart",e=>y0=e.touches[0].clientY,{passive:true});
+$("sheet").addEventListener("touchend",e=>{if(y0!=null&&e.changedTouches[0].clientY-y0>60&&$("sheet").scrollTop<=0)closeSheet();y0=null});
+
+async function load(){
+  try{const r=await fetch(DATA_URL+"?t="+Date.now(),{cache:"no-store"});if(!r.ok)throw 0;data=await r.json();localStorage.setItem("last",JSON.stringify(data))}
+  catch(e){const l=localStorage.getItem("last");if(l)data=JSON.parse(l);$("upd").textContent=data.updated?"אין חיבור · "+ago(data.updated):"אין חיבור"}
+  render();
+}
+load();setInterval(load,60e3);setInterval(render,30e3);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});
+
+let deferred;addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferred=e;$("install").style.display="block"});
+$("install").onclick=async()=>{if(!deferred)return;deferred.prompt();await deferred.userChoice;deferred=null;$("install").style.display="none"};
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+name: עדכון מפת אירועים
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: events-map
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: events-map/engine
+      - name: Get data branch
+        run: |
+          git fetch origin events-data --depth=1
+          git worktree add data origin/events-data
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Update events
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node events-map/engine/update.mjs data
+      - name: Save (one commit only, to keep the repo small)
+        run: |
+          cd data
+          git config user.name "events-map-bot"
+          git config user.email "events-map-bot@users.noreply.github.com"
+          git checkout -q --orphan snap
+          git add -A
+          git commit -q -m "events $(date -u +%FT%H:%MZ)"
+          git push -f origin HEAD:events-data
