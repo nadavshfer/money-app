@@ -41,7 +41,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family
 .leaflet-control-attribution{font-size:9px}
 .leaflet-bottom{bottom:env(safe-area-inset-bottom)}
 .leaflet-control-zoom{display:none}
-.wpin{width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:14px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.wpin{width:22px;height:22px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:14px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .wpin.w{background:#34c759}
 .wpin.n{background:#8e8e93;color:#fff;font-weight:700;border-color:#34c759}
 #locate{position:fixed;left:12px;bottom:calc(env(safe-area-inset-bottom) + 18px);z-index:6;width:42px;height:42px;border-radius:50%;background:rgba(24,27,34,.95);border:1px solid var(--line);color:#fff;font-size:18px}
@@ -62,7 +62,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family
 const DATA_URL="https://raw.githubusercontent.com/nadavshfer/money-app/events-data/events.json";
 const CATS={alert:{n:"התרעות",c:"#ff3b30"},security:{n:"ביטחוני",c:"#ff9500"},protest:{n:"הפגנות",c:"#af52de"},road:{n:"כבישים",c:"#ffd60a"},other:{n:"אחר",c:"#64d2ff"}};
 const off=new Set(JSON.parse(localStorage.getItem("off")||"[]"));
-let data={events:[],unplaced:[]};let water=[];let wlayer;
+let data={events:[],unplaced:[]};let water=[];let wlayer;let wDirty=true;
 const WSRC={hatiyul:["התיול","https://hatiyul.com/collections/springs-israel"],israelhayom:["ישראל היום","https://www.israelhayom.co.il/magazine/hashavua/article/11255210"],ynet:["ynet","https://www.ynet.co.il/environment-science/article/s1cbzme4zx"],mako:["mako","https://www.mako.co.il/travel-israel/magazine/Article-08836d810686981026.htm"]};
 const $=id=>document.getElementById(id);
 const ago=t=>{const m=Math.round((Date.now()-t)/6e4);if(m<1)return"עכשיו";if(m<60)return`לפני ${m} דק׳`;const h=Math.floor(m/60);return h<24?`לפני ${h} שע׳`:`לפני ${Math.floor(h/24)} ימים`};
@@ -88,22 +88,22 @@ function render(){
       L.circleMarker([e.lat,e.lng],{radius:9,color:c,weight:e.verified?2:3,fillColor:c,fillOpacity:e.verified?op:0,opacity:op,dashArray:e.verified?null:"3 3"}).on("click",ev=>{L.DomEvent.stopPropagation(ev);showEvent(e)}).addTo(layer);
     }}
   $("chips").innerHTML=Object.entries(CATS).map(([k,v])=>{const n=data.events.filter(e=>e.cat===k).length;return`<button class="chip ${off.has(k)?"off":""}" data-k="${k}"><i style="background:${v.c}"></i>${v.n} ${n}</button>`}).join("")+`<button class="chip ${off.has("water")?"off":""}" data-k="water"><i style="background:#34c759;border-radius:3px"></i>מקומות מים ${water.length}</button>`;
-  renderWater();
+  if(wDirty){wDirty=false;renderWater()}
   const up=(data.unplaced||[]).filter(u=>!off.has(u.cat));
   $("unplacedBtn").style.display=up.length?"block":"none";
   $("unplacedBtn").textContent=`ידיעות בלי מיקום (${up.length})`;
   if(data.updated){const stale=Date.now()-data.updated>20*6e4;$("dot").classList.toggle("stale",stale);$("upd").textContent="עודכן "+ago(data.updated)}
 }
-$("chips").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;const k=b.dataset.k;off.has(k)?off.delete(k):off.add(k);localStorage.setItem("off",JSON.stringify([...off]));render()};
+$("chips").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;const k=b.dataset.k;off.has(k)?off.delete(k):off.add(k);if(k==="water")wDirty=true;localStorage.setItem("off",JSON.stringify([...off]));render()};
 
 function renderWater(){if(!wlayer)return;wlayer.clearLayers();if(off.has("water"))return;
   for(const w of water){const good=w.verdict==="worth";
-    L.marker([w.lat,w.lng],{icon:L.divIcon({className:"",html:`<div class="wpin ${good?"w":"n"}">${good?"💧":"✕"}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).on("click",ev=>{L.DomEvent.stopPropagation(ev);showWater(w)}).addTo(wlayer)}}
+    L.marker([w.lat,w.lng],{icon:L.divIcon({className:"",html:`<div class="wpin ${good?"w":"n"}">${good?"💧":"✕"}</div>`,iconSize:[22,22],iconAnchor:[11,11]})}).on("click",ev=>{L.DomEvent.stopPropagation(ev);showWater(w)}).addTo(wlayer)}}
 function showWater(w){const good=w.verdict==="worth";
   const src=(w.sources||[]).map(k=>WSRC[k]).filter(Boolean).map(([n,u])=>`<a href="${u}" target="_blank" rel="noopener">${n} ↗</a>`).join("");
   $("sheetBody").innerHTML=`<h2>${esc(w.name)}</h2><div class="meta"><span class="tag" style="background:#34c75933;color:#34c759">${esc(w.kind)}</span><span class="tag" style="${good?"background:#34c759;color:#04210d":"background:#5a1d1d;color:#ffb4b4"}">${good?"שווה להגיע":"לא שווה"}</span>${w.approx?`<span class="tag warn">מיקום משוער</span>`:""}</div><p>${esc(w.reason)}</p><div class="src"><a href="https://www.google.com/maps/dir/?api=1&destination=${w.lat},${w.lng}" target="_blank" rel="noopener">ניווט ↗</a>${src}</div>`;
   openSheet()}
-fetch("water.json?t="+Date.now()).then(r=>r.ok?r.json():null).then(j=>{if(j){water=j.places||[];render()}}).catch(()=>{});
+fetch("water.json?t="+Date.now()).then(r=>r.ok?r.json():null).then(j=>{if(j){water=j.places||[];wDirty=true;render()}}).catch(()=>{});
 function srcLinks(s){return(s||[]).map(x=>`<a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">${esc(x.name)} ↗</a>`).join("")}
 function showEvent(e){
   const c=CATS[e.cat]||CATS.other;
