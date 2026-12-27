@@ -1,0 +1,26 @@
+name: מיקום מקומות מים
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["events-map/water/water-src.json"]
+permissions:
+  contents: write
+jobs:
+  geocode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node events-map/water/geocode.mjs
+      - name: Save
+        run: |
+          git config user.name "events-map-bot"
+          git config user.email "events-map-bot@users.noreply.github.com"
+          git add events-map/water.json
+          git commit -m "water places: geocode" || exit 0
+          git pull --rebase -q origin main
+          git push origin HEAD:main
